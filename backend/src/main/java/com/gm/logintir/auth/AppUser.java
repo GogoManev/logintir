@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.Locale;
 import java.util.UUID;
 
 @Entity
@@ -19,6 +20,10 @@ public class AppUser {
     private String passwordHash;
 
     protected AppUser(){
+    }
+
+    static String normalizeEmail(String email){
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     public UUID getId(){

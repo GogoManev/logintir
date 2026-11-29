@@ -1,5 +1,6 @@
 package com.gm.logintir.auth;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -7,11 +8,13 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.cors.CorsUtils;
 
 @Configuration
 public class SecurityConfiguration {
@@ -30,6 +33,9 @@ public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, DaoAuthenticationProvider authenticationProvider,
                                             Environment environment) throws Exception{
+        var paths = PathPatternRequestMatcher.withDefaults();
+        RequestMatcher loginPost = paths.matcher(HttpMethod.POST, "/api/auth/login");
+        RequestMatcher logoutPost = paths.matcher(HttpMethod.POST, "/api/auth/logout");
         http.authenticationProvider(authenticationProvider)
                 .authorizeHttpRequests(authorize -> {
                     if (environment.matchesProfiles("local")){
@@ -37,10 +43,12 @@ public class SecurityConfiguration {
                                 "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**").permitAll();
                     }
                     authorize.requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
-                            .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
+                            .requestMatchers(loginPost).permitAll()
                             .anyRequest().authenticated();
                 })
-                .csrf(Customizer.withDefaults())
+                .csrf(csrf -> csrf.ignoringRequestMatchers(request ->
+                        (loginPost.matches(request) || logoutPost.matches(request)) && isSameOriginOrDirect(request)))
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, exception) -> writeError(response, 401, "Authentication required"))
@@ -51,12 +59,24 @@ public class SecurityConfiguration {
                         .successHandler((request, response, authentication) -> response.setStatus(204))
                         .failureHandler((request, response, exception) -> writeError(response, 401, "Invalid credentials")))
                 .logout(logout -> logout
-                        .logoutUrl("/api/auth/logout")
+                        .logoutRequestMatcher(logoutPost)
                         .invalidateHttpSession(true)
                         .clearAuthentication(true)
                         .deleteCookies("JSESSIONID")
                         .logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)));
         return http.build();
+    }
+
+    private static boolean isSameOriginOrDirect(HttpServletRequest request){
+        String fetchSite = request.getHeader("Sec-Fetch-Site");
+        if (fetchSite != null && !"same-origin".equals(fetchSite) && !"none".equals(fetchSite)){
+            return false;
+        }
+        try{
+            return !CorsUtils.isCorsRequest(request);
+        }catch (IllegalArgumentException exception){
+            return false;
+        }
     }
 
     private static void writeError(HttpServletResponse response, int status, String message) throws java.io.IOException {

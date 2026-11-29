@@ -1,8 +1,11 @@
 package com.gm.logintir.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -40,6 +44,9 @@ class AuthenticationApiTests {
     @MockitoBean
     private UserDetailsService userDetailsService;
 
+    @MockitoBean
+    private AppUserRepository userRepository;
+
     @BeforeEach
     void setUp(){
         when(userDetailsService.loadUserByUsername(anyString())).thenThrow(new UsernameNotFoundException("Unknown user"));
@@ -48,17 +55,12 @@ class AuthenticationApiTests {
     }
 
     @Test
-    void loginRotatesSessionAndLogoutInvalidatesIt() throws Exception {
-        MvcResult tokenResult = mockMvc.perform(get("/api/auth/csrf"))
-                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andReturn();
-        MockHttpSession session = (MockHttpSession) tokenResult.getRequest().getSession(false);
+    void loginRotatesSessionAndLogoutInvalidatesItWithoutCsrfTokens() throws Exception{
+        MockHttpSession session = new MockHttpSession();
         String originalSessionId = session.getId();
-        String body = tokenResult.getResponse().getContentAsString();
-        String headerName = JsonPath.read(body, "$.headerName");
-        String token = JsonPath.read(body, "$.token");
 
-        mockMvc.perform(post("/api/auth/login").session(session).header(headerName, token)
+        mockMvc.perform(post("/api/auth/login").session(session)
+                .header("Origin", "http://localhost").header("Sec-Fetch-Site", "same-origin")
                 .param("email", "user@example.com").param("password", "password"))
                 .andExpect(status().isNoContent());
         assertThat(session.getId()).isNotEqualTo(originalSessionId);
@@ -66,10 +68,7 @@ class AuthenticationApiTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(userId.toString()))
                 .andExpect(jsonPath("$.email").value("user@example.com"));
 
-        MvcResult freshTokenResult = mockMvc.perform(get("/api/auth/csrf").session(session)).andReturn();
-        String freshBody = freshTokenResult.getResponse().getContentAsString();
-        String freshToken = JsonPath.read(freshBody, "$.token");
-        mockMvc.perform(post("/api/auth/logout").session(session).header(headerName, freshToken))
+        mockMvc.perform(post("/api/auth/logout").session(session))
                 .andExpect(status().isNoContent());
         assertThat(session.isInvalid()).isTrue();
         mockMvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
@@ -77,10 +76,10 @@ class AuthenticationApiTests {
 
     @Test
     void failuresAreGenericAndPrivateRoutesRequireAuthentication() throws Exception {
-        MvcResult unknown = mockMvc.perform(post("/api/auth/login").with(csrf())
+        MvcResult unknown = mockMvc.perform(post("/api/auth/login")
                 .param("email", "unknown@example.com").param("password", "password"))
                 .andExpect(status().isUnauthorized()).andReturn();
-        mockMvc.perform(post("/api/auth/login").with(csrf())
+        mockMvc.perform(post("/api/auth/login")
                 .param("email", "user@example.com").param("password", "wrong"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(unknown.getResponse().getContentAsString()));
@@ -89,10 +88,66 @@ class AuthenticationApiTests {
     }
 
     @Test
-    void postsRequireValidCsrfTokens() throws Exception {
-        mockMvc.perform(post("/api/auth/login")).andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/auth/login").with(csrf().useInvalidToken())).andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/auth/logout")).andExpect(status().isForbidden());
+    void crossOriginSessionPostsStillRequireCsrfTokens() throws Exception{
+        mockMvc.perform(post("/api/auth/login").header("Origin", "http://other.example"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/auth/logout").header("Sec-Fetch-Site", "same-site"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void registrationRequiresATokenFromTheSameSessionAndStoresABcryptHash() throws Exception{
+        String credentials = """
+                {"email":"  New@Example.com  ","password":"new-password"}
+                """;
+        MvcResult tokenResult = mockMvc.perform(get("/api/auth/csrf"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) tokenResult.getRequest().getSession(false);
+        String body = tokenResult.getResponse().getContentAsString();
+        String headerName = JsonPath.read(body, "$.headerName");
+        String token = JsonPath.read(body, "$.token");
+
+        mockMvc.perform(post("/api/auth/register").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/auth/register").header(headerName, token)
+                .contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(userRepository);
+
+        when(userRepository.insertIfEmailAvailable(any(UUID.class), eq("new@example.com"), anyString()))
+                .thenAnswer(invocation -> {
+                    String hash = invocation.getArgument(2);
+                    assertThat(passwordEncoder.matches("new-password", hash)).isTrue();
+                    return 1;
+                }).thenReturn(0);
+        mockMvc.perform(post("/api/auth/register").session(session).header(headerName, token)
+                .contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").isString())
+                .andExpect(jsonPath("$.email").value("new@example.com"))
+                .andExpect(jsonPath("$.password").doesNotExist());
+        mockMvc.perform(get("/api/auth/me").session(session)).andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/auth/register").session(session).header(headerName, token)
+                .contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void registrationRejectsInvalidCredentialsBeforeWriting() throws Exception{
+        mockMvc.perform(post("/api/auth/register").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"email":"not-an-email","password":"password"}
+                        """))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/auth/register").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"email":"new@example.com","password":"%s"}
+                        """.formatted("é".repeat(37))))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(userRepository);
     }
 
     @Test

@@ -25,7 +25,7 @@ public class LimitedBcryptPasswordEncoder implements PasswordEncoder {
         return delegate.upgradeEncoding(encodedPassword);
     }
 
-    private boolean isValidLength(CharSequence password){
+    static boolean isValidLength(CharSequence password){
         return password != null && password.toString().getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 }

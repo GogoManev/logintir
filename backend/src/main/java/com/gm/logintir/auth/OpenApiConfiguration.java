@@ -13,7 +13,6 @@ import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
-import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
@@ -59,35 +58,25 @@ class OpenApiConfiguration{
             Operation login = new Operation()
                     .operationId("login")
                     .summary("Log in with an existing account")
-                    .description("Use the email and password of an account provisioned in PostgreSQL. "
-                            + "First fetch a CSRF token with GET /api/auth/csrf in the same browser session.")
                     .addTagsItem(authTag)
-                    .addParametersItem(csrfHeader())
                     .requestBody(new RequestBody().required(true).content(new Content()
                             .addMediaType(APPLICATION_FORM_URLENCODED_VALUE, new MediaType().schema(credentials))))
                     .responses(new ApiResponses()
                             .addApiResponse("204", new ApiResponse().description("Logged in"))
                             .addApiResponse("401", errorResponse("Email or password did not match an existing account"))
-                            .addApiResponse("403", errorResponse("Missing or invalid CSRF token")));
+                            .addApiResponse("403", errorResponse("Cross-origin request without a valid CSRF token")));
 
             Operation logout = new Operation()
                     .operationId("logout")
                     .summary("Log out")
                     .addTagsItem(authTag)
-                    .addParametersItem(csrfHeader())
                     .responses(new ApiResponses()
                             .addApiResponse("204", new ApiResponse().description("Logged out"))
-                            .addApiResponse("403", errorResponse("Missing or invalid CSRF token")));
+                            .addApiResponse("403", errorResponse("Cross-origin request without a valid CSRF token")));
 
             openApi.path("/api/auth/login", new PathItem().post(login));
             openApi.path("/api/auth/logout", new PathItem().post(logout));
         };
-    }
-
-    private static Parameter csrfHeader(){
-        return new Parameter().in("header").name("X-CSRF-TOKEN").required(true)
-                .description("Token returned by GET /api/auth/csrf in the same session.")
-                .schema(new StringSchema());
     }
 
     private static ApiResponse errorResponse(String description){
