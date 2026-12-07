@@ -1,4 +1,4 @@
-package com.gm.logintir.auth;
+package com.gm.logintir.model;
 
 import java.util.Collection;
 import java.util.List;

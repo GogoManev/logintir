@@ -1,4 +1,4 @@
-package com.gm.logintir.auth;
+package com.gm.logintir.config;
 
 import static org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED_VALUE;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
@@ -25,11 +25,11 @@ import org.springframework.context.annotation.Profile;
 
 @Configuration(proxyBeanMethods = false)
 @Profile("local")
-class OpenApiConfiguration{
-    static final String sessionCookieScheme = "sessionCookie";
+public class OpenApiConfiguration{
+    public static final String sessionCookieScheme = "sessionCookie";
     private static final String errorSchemaName = "AuthenticationError";
-    static final String errorSchemaRef = "#/components/schemas/" + errorSchemaName;
-    static final String authTag = "Authentication";
+    public static final String errorSchemaRef = "#/components/schemas/" + errorSchemaName;
+    public static final String authTag = "Authentication";
 
     @Bean
     OpenAPI logintirOpenApi(){

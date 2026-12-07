@@ -1,4 +1,4 @@
-package com.gm.logintir.auth;
+package com.gm.logintir.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -22,7 +22,7 @@ public class AppUser {
     protected AppUser(){
     }
 
-    static String normalizeEmail(String email){
+    public static String normalizeEmail(String email){
         return email.trim().toLowerCase(Locale.ROOT);
     }
 

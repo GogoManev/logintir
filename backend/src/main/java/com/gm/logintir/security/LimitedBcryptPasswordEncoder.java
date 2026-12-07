@@ -1,4 +1,4 @@
-package com.gm.logintir.auth;
+package com.gm.logintir.security;
 
 import java.nio.charset.StandardCharsets;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -25,7 +25,7 @@ public class LimitedBcryptPasswordEncoder implements PasswordEncoder {
         return delegate.upgradeEncoding(encodedPassword);
     }
 
-    static boolean isValidLength(CharSequence password){
+    public static boolean isValidLength(CharSequence password){
         return password != null && password.toString().getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 }

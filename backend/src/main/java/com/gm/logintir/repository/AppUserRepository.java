@@ -1,7 +1,9 @@
-package com.gm.logintir.auth;
+package com.gm.logintir.repository;
 
 import java.util.Optional;
 import java.util.UUID;
+
+import com.gm.logintir.model.AppUser;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;

@@ -1,5 +1,8 @@
-package com.gm.logintir.auth;
+package com.gm.logintir.service;
 
+import com.gm.logintir.model.AppUser;
+import com.gm.logintir.model.AppUserDetails;
+import com.gm.logintir.repository.AppUserRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;

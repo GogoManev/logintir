@@ -1,5 +1,6 @@
-package com.gm.logintir.auth;
+package com.gm.logintir.config;
 
+import com.gm.logintir.security.LimitedBcryptPasswordEncoder;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
