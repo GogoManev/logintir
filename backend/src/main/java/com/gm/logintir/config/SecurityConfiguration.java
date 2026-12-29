@@ -1,86 +1,62 @@
 package com.gm.logintir.config;
 
-import com.gm.logintir.security.LimitedBcryptPasswordEncoder;
-import jakarta.servlet.http.HttpServletRequest;
+import com.gm.logintir.service.AppUserService;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.util.matcher.RequestMatcher;
-import org.springframework.web.cors.CorsUtils;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
-public class SecurityConfiguration {
+public class SecurityConfiguration{
     @Bean
-    PasswordEncoder passwordEncoder(){
-        return new LimitedBcryptPasswordEncoder();
-    }
+    SecurityFilterChain securityFilterChain(HttpSecurity http, Environment environment,
+            @Value("${app.frontend-url}") String frontendUrl) throws Exception{
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(List.of(frontendUrl));
+        cors.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", cors);
 
-    @Bean
-    DaoAuthenticationProvider authenticationProvider(UserDetailsService userDetailsService, PasswordEncoder passwordEncoder){
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
-        provider.setPasswordEncoder(passwordEncoder);
-        return provider;
-    }
-
-    @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, DaoAuthenticationProvider authenticationProvider,
-                                            Environment environment) throws Exception{
-        var paths = PathPatternRequestMatcher.withDefaults();
-        RequestMatcher loginPost = paths.matcher(HttpMethod.POST, "/api/auth/login");
-        RequestMatcher logoutPost = paths.matcher(HttpMethod.POST, "/api/auth/logout");
-        http.authenticationProvider(authenticationProvider)
+        AuthenticationEntryPoint unauthorized = (request, response, exception) -> {
+            response.setHeader("WWW-Authenticate", "Bearer");
+            writeError(response, 401, "Authentication required");
+        };
+        http.cors(config -> config.configurationSource(source))
+                .csrf(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> {
                     if (environment.matchesProfiles("local")){
-                        authorize.requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
+                        authorize.requestMatchers("/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**").permitAll();
                     }
-                    authorize.requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
-                            .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
-                            .requestMatchers(loginPost).permitAll()
-                            .anyRequest().authenticated();
+                    authorize.anyRequest().access((authentication, context) ->
+                            new AuthorizationDecision(authentication.get().getPrincipal() instanceof Jwt jwt
+                                    && AppUserService.hasVerifiedIdentity(jwt)));
                 })
-                .csrf(csrf -> csrf.ignoringRequestMatchers(request ->
-                        (loginPost.matches(request) || logoutPost.matches(request)) && isSameOriginOrDirect(request)))
-                .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
-                .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint((request, response, exception) -> writeError(response, 401, "Authentication required"))
-                        .accessDeniedHandler((request, response, exception) -> writeError(response, 403, "Access denied")))
-                .formLogin(login -> login
-                        .loginProcessingUrl("/api/auth/login")
-                        .usernameParameter("email")
-                        .successHandler((request, response, authentication) -> response.setStatus(204))
-                        .failureHandler((request, response, exception) -> writeError(response, 401, "Invalid credentials")))
-                .logout(logout -> logout
-                        .logoutRequestMatcher(logoutPost)
-                        .invalidateHttpSession(true)
-                        .clearAuthentication(true)
-                        .deleteCookies("JSESSIONID")
-                        .logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)));
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorized)
+                        .accessDeniedHandler((request, response, exception) ->
+                                writeError(response, 403, "Verified email required")))
+                .oauth2ResourceServer(server -> server.authenticationEntryPoint(unauthorized)
+                        .jwt(jwt -> {}));
         return http.build();
     }
 
-    private static boolean isSameOriginOrDirect(HttpServletRequest request){
-        String fetchSite = request.getHeader("Sec-Fetch-Site");
-        if (fetchSite != null && !"same-origin".equals(fetchSite) && !"none".equals(fetchSite)){
-            return false;
-        }
-        try{
-            return !CorsUtils.isCorsRequest(request);
-        }catch (IllegalArgumentException exception){
-            return false;
-        }
-    }
-
-    private static void writeError(HttpServletResponse response, int status, String message) throws java.io.IOException {
+    private static void writeError(HttpServletResponse response, int status, String message) throws IOException{
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.getWriter().write("{\"error\":\"" + message + "\"}");

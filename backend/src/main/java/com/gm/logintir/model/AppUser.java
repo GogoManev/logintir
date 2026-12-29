@@ -4,37 +4,29 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import java.util.Locale;
+import java.time.Instant;
 import java.util.UUID;
+import lombok.Getter;
 
+@Getter
 @Entity
 @Table(name = "app_users")
-public class AppUser {
+public class AppUser{
     @Id
     private UUID id;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
+    private String issuer;
+
+    @Column(nullable = false)
+    private String subject;
+
+    @Column(nullable = false)
     private String email;
 
-    @Column(name = "password_hash", nullable = false)
-    private String passwordHash;
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
 
     protected AppUser(){
-    }
-
-    public static String normalizeEmail(String email){
-        return email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    public UUID getId(){
-        return id;
-    }
-
-    public String getEmail(){
-        return email;
-    }
-
-    public String getPasswordHash(){
-        return passwordHash;
     }
 }
